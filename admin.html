@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>TIMBUKTU – Admin Panel</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:#0d0d1a;font-family:'Segoe UI',Arial,sans-serif;-webkit-user-select:none;user-select:none;}
+  @media print{body{display:none!important;}}
+  input,select{font-family:inherit;}
+  button{font-family:inherit;cursor:pointer;}
+  ::-webkit-scrollbar{width:4px;height:4px;}
+  ::-webkit-scrollbar-thumb{background:#7c3aed55;border-radius:4px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+// ─── SHARED DB ────────────────────────────────────────────────────────────────
+const DB_KEY = "tb_shared_v1";
+function loadDB() { try { return JSON.parse(localStorage.getItem(DB_KEY)||"null"); } catch { return null; } }
+function saveDB(d) { try { localStorage.setItem(DB_KEY, JSON.stringify(d)); } catch {} }
+function initDB() {
+  let d = loadDB();
+  if (!d) {
+    d = { users:{ admin:{pass:"admin123",name:"Admin",role:"admin",unlockedDays:[],methodUnlocked:false} }, codes:{} };
+    saveDB(d);
+  }
+  return d;
+}
+function makeCode(str) {
+  let h=0; for(let i=0;i<str.length;i++) h=(Math.imul(31,h)+str.charCodeAt(i))|0;
+  return Math.abs(h).toString(36).toUpperCase().slice(0,6);
+}
+
+const DAYS_LIST = [
+  "Setup & First Upload","Viral Trick – Trending Content","WhatsApp Status Marketing",
+  "Facebook Group Blasting","YouTube Se Traffic Steal","Referral Chain Banao",
+  "Instagram Reels Hack","Content Calendar Banao","Bulk Upload Day","FINALE – ₹720+"
+];
+
+// ─── COLORS & STYLES ─────────────────────────────────────────────────────────
+const C = {
+  bg:"#0d0d1a", card:"#13132a", card2:"#1a1a35", accent:"#7c3aed",
+  accentL:"#a855f7", accentD:"#5b21b6", green:"#10b981", greenL:"#34d399",
+  yellow:"#f59e0b", red:"#ef4444", text:"#e2e8f0", muted:"#94a3b8",
+  border:"#2d2d5c", black:"#000"
+};
+const s = {
+  app:{minHeight:"100vh",background:C.bg,color:C.text,fontFamily:"'Segoe UI',Arial,sans-serif"},
+  hdr:{background:"linear-gradient(135deg,#1a0a3a,#0d0d1a)",borderBottom:`2px solid ${C.accent}`,padding:"14px 18px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:200,boxShadow:`0 4px 20px ${C.accent}33`},
+  logo:{color:C.accentL,fontWeight:900,fontSize:18,letterSpacing:2},
+  wrap:{maxWidth:580,margin:"0 auto",padding:"16px 13px"},
+  card:{background:C.card,border:`1px solid ${C.border}`,borderRadius:12,padding:16,marginBottom:12,boxShadow:"0 2px 12px #0003"},
+  acard:{background:`linear-gradient(135deg,${C.card},${C.card2})`,border:`1px solid ${C.accent}55`,borderRadius:12,padding:16,marginBottom:12,boxShadow:`0 4px 16px ${C.accent}22`},
+  btn:{background:`linear-gradient(135deg,${C.accentD},${C.accentL})`,color:"#fff",border:"none",borderRadius:9,padding:"12px 0",fontWeight:700,fontSize:13,cursor:"pointer",width:"100%",marginTop:9,letterSpacing:0.3,boxShadow:`0 4px 14px ${C.accent}44`},
+  bsm:{padding:"7px 13px",borderRadius:7,border:"none",fontWeight:700,fontSize:11,cursor:"pointer"},
+  bout:{background:"transparent",color:C.accentL,border:`1.5px solid ${C.accentL}`,borderRadius:8,padding:"8px 16px",fontWeight:700,fontSize:12,cursor:"pointer"},
+  inp:{background:"#0a0a18",border:`1.5px solid ${C.border}`,borderRadius:9,padding:"11px 13px",color:C.text,width:"100%",fontSize:13,outline:"none",boxSizing:"border-box",marginBottom:9,display:"block"},
+  sel:{background:"#0a0a18",border:`1.5px solid ${C.border}`,borderRadius:9,padding:"11px 13px",color:C.text,width:"100%",fontSize:13,outline:"none",boxSizing:"border-box",marginBottom:9,display:"block"},
+  lbl:{color:C.muted,fontSize:10,marginBottom:3,display:"block",letterSpacing:1,textTransform:"uppercase",fontWeight:600},
+  err:{color:C.red,fontSize:12,marginTop:4,fontWeight:600},
+  ok:{color:C.green,fontSize:12,marginTop:4,fontWeight:600},
+  mu:{color:C.muted,fontSize:12},
+  badge:(color)=>({background:color+"22",color:color,border:`1px solid ${color}55`,borderRadius:20,padding:"2px 9px",fontSize:10,display:"inline-block",marginRight:4,marginBottom:3,fontWeight:700}),
+};
+
+// ─── ADMIN APP ────────────────────────────────────────────────────────────────
+function AdminPanel() {
+  const [db, setDb] = useState(()=>initDB());
+  const [pg, setPg] = useState("login");
+  const [lf, setLf] = useState({id:"",pass:""});
+  const [le, setLe] = useState("");
+  const [tab, setTab] = useState("dashboard");
+  const [cuid, setCuid] = useState("");
+  const [ctgt, setCtgt] = useState("method");
+  const [lastCode, setLastCode] = useState(null);
+  const [amsg, setAmsg] = useState({type:"",text:""});
+  const [auf, setAuf] = useState({id:"",pass:"",name:""});
+  const [editUid, setEditUid] = useState(null);
+  const [editPass, setEditPass] = useState("");
+
+  const persist=fn=>{
+    setDb(p=>{const n=JSON.parse(JSON.stringify(p));fn(n);saveDB(n);return n;});
+  };
+  const msg=(type,text)=>{setAmsg({type,text});setTimeout(()=>setAmsg({type:"",text:""}),3000);};
+
+  function doLogin(){
+    const fresh=loadDB()||db;
+    const u=fresh.users[lf.id];
+    if(!u||u.pass!==lf.pass) return setLe("❌ ID ya Password galat hai");
+    if(u.role!=="admin") return setLe("❌ Sirf admin yahan login kar sakta hai");
+    setLe(""); setDb(fresh); setPg("panel");
+  }
+  function genCode(uid,tgt){
+    if(!uid||!tgt) return msg("err","❌ User aur target choose karo");
+    const code=makeCode(uid+tgt+Date.now());
+    persist(d=>{d.codes[`${uid}_${tgt}`]=code;});
+    setLastCode({uid,tgt,code});
+    msg("ok",`✅ Code generate ho gaya for ${uid}`);
+  }
+  function genAllCodes(uid){
+    if(!uid) return;
+    persist(d=>{
+      d.codes[`${uid}_method`]=makeCode(uid+"method"+Date.now());
+      for(let i=1;i<=10;i++) d.codes[`${uid}_day_${i}`]=makeCode(uid+`day_${i}`+Date.now()+i);
+    });
+    msg("ok",`✅ ${uid} ke saare 11 codes generate ho gaye`);
+  }
+  function delUser(uid){
+    persist(d=>{delete d.users[uid];Object.keys(d.codes).forEach(k=>{if(k.startsWith(uid+"_")) delete d.codes[k];});});
+    msg("ok",`🗑️ User ${uid} delete ho gaya`);
+  }
+  function resetUser(uid){
+    persist(d=>{d.users[uid].unlockedDays=[];d.users[uid].methodUnlocked=false;Object.keys(d.codes).forEach(k=>{if(k.startsWith(uid+"_")) delete d.codes[k];});});
+    msg("ok",`🔄 ${uid} ka progress reset ho gaya`);
+  }
+  function addUser(){
+    if(!auf.id||!auf.pass||!auf.name) return msg("err","❌ Sab fields bharo");
+    if(db.users[auf.id]) return msg("err","❌ ID already exists");
+    persist(d=>{d.users[auf.id]={pass:auf.pass,name:auf.name,role:"user",unlockedDays:[],methodUnlocked:false};});
+    setAuf({id:"",pass:"",name:""});
+    msg("ok",`✅ User ${auf.id} add ho gaya`);
+  }
+  function updatePass(uid){
+    if(!editPass) return;
+    persist(d=>{d.users[uid].pass=editPass;});
+    setEditUid(null); setEditPass("");
+    msg("ok","✅ Password update ho gaya");
+  }
+  function unlockAll(uid){
+    persist(d=>{d.users[uid].methodUnlocked=true;d.users[uid].unlockedDays=[1,2,3,4,5,6,7,8,9,10];});
+    msg("ok",`✅ ${uid} ke saare content unlock ho gaye`);
+  }
+  function lockAll(uid){
+    persist(d=>{d.users[uid].methodUnlocked=false;d.users[uid].unlockedDays=[];});
+    msg("ok",`🔒 ${uid} ke saare content lock ho gaye`);
+  }
+
+  const allUsers=Object.entries(db.users).filter(([id])=>id!=="admin");
+  const totalCodes=Object.keys(db.codes).length;
+  const totalUnlocked=allUsers.reduce((a,[,u])=>a+(u.unlockedDays?.length||0)+(u.methodUnlocked?1:0),0);
+
+  // ── LOGIN ────────────────────────────────────────────────────────────────────
+  if(pg==="login") return(
+    <div style={s.app}>
+      <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",padding:20,background:"linear-gradient(135deg,#0d0d1a,#1a0a3a,#0d0d1a)"}}>
+        <div style={{width:"100%",maxWidth:380}}>
+          <div style={{textAlign:"center",marginBottom:28}}>
+            <div style={{width:72,height:72,background:`linear-gradient(135deg,${C.accentD},${C.accentL})`,borderRadius:18,display:"flex",alignItems:"center",justifyContent:"center",fontSize:36,margin:"0 auto 12px",boxShadow:`0 8px 28px ${C.accent}66`}}>⚙️</div>
+            <div style={{color:C.accentL,fontWeight:900,fontSize:22,letterSpacing:3}}>TIMBUKTU</div>
+            <div style={{color:C.muted,fontSize:12,letterSpacing:2}}>ADMIN CONTROL PANEL</div>
+          </div>
+          <div style={s.acard}>
+            <label style={s.lbl}>ADMIN ID</label>
+            <input style={s.inp} placeholder="Admin ID daalo" value={lf.id}
+              onChange={e=>setLf(p=>({...p,id:e.target.value}))}/>
+            <label style={s.lbl}>PASSWORD</label>
+            <input style={s.inp} type="password" placeholder="Admin password" value={lf.pass}
+              onChange={e=>setLf(p=>({...p,pass:e.target.value}))}
+              onKeyDown={e=>e.key==="Enter"&&doLogin()}/>
+            {le&&<div style={s.err}>{le}</div>}
+            <button style={s.btn} onClick={doLogin}>🔐 ADMIN LOGIN</button>
+          </div>
+          <div style={{textAlign:"center",marginTop:10}}>
+            <div style={s.mu}>Default: admin / admin123</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── PANEL ─────────────────────────────────────────────────────────────────────
+  return(
+    <div style={s.app}>
+      {/* Header */}
+      <div style={s.hdr}>
+        <div style={{display:"flex",alignItems:"center",gap:10}}>
+          <div style={{width:32,height:32,background:`linear-gradient(135deg,${C.accentD},${C.accentL})`,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>⚙️</div>
+          <div>
+            <div style={s.logo}>TIMBUKTU ADMIN</div>
+            <div style={{color:C.muted,fontSize:9,letterSpacing:1}}>CONTROL PANEL</div>
+          </div>
+        </div>
+        <button style={{...s.bout,padding:"6px 12px",fontSize:10}} onClick={()=>setPg("login")}>LOGOUT</button>
+      </div>
+
+      {/* Toast Message */}
+      {amsg.text&&(
+        <div style={{background:amsg.type==="err"?"#2d0a0a":"#0a2d1a",borderBottom:`2px solid ${amsg.type==="err"?C.red:C.green}`,padding:"10px 18px",textAlign:"center",fontWeight:600,fontSize:12,color:amsg.type==="err"?C.red:C.green}}>
+          {amsg.text}
+        </div>
+      )}
+
+      {/* Stats Bar */}
+      <div style={{background:"#080812",borderBottom:`1px solid ${C.border}`,padding:"10px 16px",display:"flex",gap:16,overflowX:"auto"}}>
+        {[
+          [allUsers.length,"👥","Total Users",C.accentL],
+          [totalCodes,"🔑","Active Codes",C.yellow],
+          [totalUnlocked,"🔓","Content Unlocked",C.green],
+          [allUsers.filter(([,u])=>u.methodUnlocked).length,"📖","Methods Open",C.greenL],
+        ].map(([val,ico,lbl,col])=>(
+          <div key={lbl} style={{textAlign:"center",minWidth:70,flexShrink:0}}>
+            <div style={{fontSize:15}}>{ico}</div>
+            <div style={{color:col,fontWeight:900,fontSize:20}}>{val}</div>
+            <div style={{color:C.muted,fontSize:9,letterSpacing:0.3}}>{lbl}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Tabs */}
+      <div style={{display:"flex",background:"#080812",borderBottom:`1px solid ${C.border}`,overflowX:"auto"}}>
+        {[
+          ["dashboard","📊 DASH"],["users","👥 USERS"],["unlock","🔑 UNLOCK"],
+          ["adduser","➕ ADD"],["codes","📋 CODES"],
+        ].map(([t,l])=>(
+          <button key={t} onClick={()=>{setTab(t);setLastCode(null);}}
+            style={{flexShrink:0,padding:"11px 14px",background:tab===t?`linear-gradient(135deg,${C.accentD},${C.accentL})`:"transparent",color:tab===t?"#fff":C.muted,border:"none",fontWeight:700,fontSize:10,cursor:"pointer",letterSpacing:0.3,borderBottom:tab===t?`2px solid ${C.accentL}`:"2px solid transparent"}}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      <div style={s.wrap}>
+
+        {/* ── DASHBOARD TAB ── */}
+        {tab==="dashboard"&&(
+          <div>
+            <div style={{fontWeight:700,marginBottom:12,color:C.accentL}}>📊 OVERVIEW</div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+              {[
+                ["👥",allUsers.length,"Total Users","Registered users",C.accentL],
+                ["🔑",totalCodes,"Active Codes","Code generate kiye",C.yellow],
+                ["🔓",totalUnlocked,"Unlocked Items","Days + Methods",C.green],
+                ["🔒",allUsers.reduce((a,[,u])=>a+(10-(u.unlockedDays?.length||0)),0),"Locked Days","Baaki hai",C.red],
+              ].map(([ico,val,title,sub,col])=>(
+                <div key={title} style={{...s.card,borderLeft:`3px solid ${col}`}}>
+                  <div style={{fontSize:22}}>{ico}</div>
+                  <div style={{color:col,fontWeight:900,fontSize:24}}>{val}</div>
+                  <div style={{fontWeight:600,fontSize:12}}>{title}</div>
+                  <div style={s.mu}>{sub}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{fontWeight:700,marginBottom:10,color:C.accentL}}>👤 RECENT USERS</div>
+            {allUsers.slice(-3).reverse().map(([uid,u])=>(
+              <div key={uid} style={s.card}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <div>
+                    <div style={{fontWeight:700}}>{u.name}</div>
+                    <div style={s.mu}>@{uid}</div>
+                  </div>
+                  <div style={{textAlign:"right"}}>
+                    <div style={s.badge(u.methodUnlocked?C.green:C.red)}>{u.methodUnlocked?"🔓 Method":"🔒 Method"}</div>
+                    <div style={{color:C.green,fontSize:11,fontWeight:700}}>{u.unlockedDays?.length||0}/10 Days</div>
+                  </div>
+                </div>
+              </div>
+            ))}
+            {allUsers.length===0&&<div style={{...s.card,textAlign:"center",color:C.muted}}>Koi user nahi hai abhi</div>}
+          </div>
+        )}
+
+        {/* ── USERS TAB ── */}
+        {tab==="users"&&(
+          <div>
+            <div style={{fontWeight:700,marginBottom:12,color:C.accentL}}>👥 ALL USERS ({allUsers.length})</div>
+            {allUsers.length===0&&<div style={{...s.card,textAlign:"center",color:C.muted}}>Koi user nahi hai abhi</div>}
+            {allUsers.map(([uid,u])=>(
+              <div key={uid} style={s.acard}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:10}}>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontWeight:700,fontSize:14,color:C.text}}>{u.name}</div>
+                    <div style={s.mu}>🆔 {uid}  🔑 {u.pass}</div>
+                    <div style={{marginTop:7,display:"flex",flexWrap:"wrap",gap:3}}>
+                      <span style={s.badge(u.methodUnlocked?C.green:C.red)}>{u.methodUnlocked?"🔓 M":"🔒 M"}</span>
+                      {[1,2,3,4,5,6,7,8,9,10].map(n=>{
+                        const ul=u.unlockedDays?.includes(n);
+                        return <span key={n} style={s.badge(ul?C.green:"#475569")}>{ul?"🔓":"🔒"}D{n}</span>;
+                      })}
+                    </div>
+                  </div>
+                </div>
+                {editUid===uid?(
+                  <div style={{display:"flex",gap:6,marginBottom:8}}>
+                    <input style={{...s.inp,marginBottom:0,flex:1,fontSize:12,padding:"8px 10px"}} placeholder="Naya password" value={editPass}
+                      onChange={e=>setEditPass(e.target.value)}/>
+                    <button style={{...s.bsm,background:C.green,color:"#000"}} onClick={()=>updatePass(uid)}>SAVE</button>
+                    <button style={{...s.bsm,background:"#333",color:C.muted}} onClick={()=>{setEditUid(null);setEditPass("");}}>X</button>
+                  </div>
+                ):null}
+                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                  <button style={{...s.bsm,background:`${C.green}22`,color:C.green,border:`1px solid ${C.green}44`}} onClick={()=>unlockAll(uid)}>🔓 ALL UNLOCK</button>
+                  <button style={{...s.bsm,background:`${C.red}22`,color:C.red,border:`1px solid ${C.red}44`}} onClick={()=>lockAll(uid)}>🔒 ALL LOCK</button>
+                  <button style={{...s.bsm,background:`${C.yellow}22`,color:C.yellow,border:`1px solid ${C.yellow}44`}} onClick={()=>genAllCodes(uid)}>🔑 ALL CODES</button>
+                  <button style={{...s.bsm,background:`${C.accentL}22`,color:C.accentL,border:`1px solid ${C.accentL}44`}} onClick={()=>{setEditUid(uid);setEditPass("");}}>✏️ PASS</button>
+                  <button style={{...s.bsm,background:`${C.red}22`,color:C.red,border:`1px solid ${C.red}44`}} onClick={()=>resetUser(uid)}>🔄 RESET</button>
+                  <button style={{...s.bsm,background:C.red,color:"#fff"}} onClick={()=>delUser(uid)}>🗑️ DEL</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* ── UNLOCK TAB ── */}
+        {tab==="unlock"&&(
+          <div>
+            <div style={{fontWeight:700,marginBottom:12,color:C.accentL}}>🔑 CODE GENERATE KARO</div>
+            <div style={s.acard}>
+              <label style={s.lbl}>USER SELECT KARO</label>
+              <select style={s.sel} value={cuid} onChange={e=>{setCuid(e.target.value);setLastCode(null);}}>
+                <option value="">-- User choose karo --</option>
+                {allUsers.map(([uid,u])=><option key={uid} value={uid}>{uid} – {u.name}</option>)}
+              </select>
+              <label style={s.lbl}>KYA UNLOCK KARNA HAI?</label>
+              <select style={s.sel} value={ctgt} onChange={e=>{setCtgt(e.target.value);setLastCode(null);}}>
+                <option value="method">📖 Full Method Page</option>
+                {[1,2,3,4,5,6,7,8,9,10].map(n=>(
+                  <option key={n} value={`day_${n}`}>📅 Day {n} – {DAYS_LIST[n-1]}</option>
+                ))}
+              </select>
+              <button style={s.btn} onClick={()=>genCode(cuid,ctgt)}>🔑 CODE GENERATE KARO</button>
+              {lastCode&&(
+                <div style={{marginTop:13,background:"#080812",border:`2px solid ${C.accentL}`,borderRadius:11,padding:16,textAlign:"center"}}>
+                  <div style={s.mu}>{lastCode.uid} → {lastCode.tgt==="method"?"Method Page":`Day ${lastCode.tgt.replace("day_","")}`}</div>
+                  <div style={{color:C.accentL,fontSize:32,fontWeight:900,letterSpacing:8,margin:"12px 0",fontFamily:"monospace"}}>{lastCode.code}</div>
+                  <div style={{color:C.muted,fontSize:10}}>📱 Yeh code user ko WhatsApp / message pe bhej do</div>
+                </div>
+              )}
+            </div>
+            {cuid&&(
+              <div style={s.card}>
+                <div style={{fontWeight:700,marginBottom:4,color:C.accentL}}>⚡ {db.users[cuid]?.name} – SAARE CODES</div>
+                <button style={{...s.btn,marginBottom:10}} onClick={()=>genAllCodes(cuid)}>🔑 EK CLICK MEIN SAARE 11 CODES BANAO</button>
+                <div style={{background:"#080812",borderRadius:8,padding:10,marginBottom:8,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                  <span style={{fontSize:12,fontWeight:600}}>📖 Method</span>
+                  {db.codes[`${cuid}_method`]
+                    ?<span style={{color:C.accentL,fontWeight:900,letterSpacing:3,fontFamily:"monospace",fontSize:15}}>{db.codes[`${cuid}_method`]}</span>
+                    :<button style={{...s.bsm,background:C.accent,color:"#fff"}} onClick={()=>genCode(cuid,"method")}>GEN</button>
+                  }
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+                  {[1,2,3,4,5,6,7,8,9,10].map(n=>{
+                    const k=`${cuid}_day_${n}`;
+                    const ex=db.codes[k];
+                    return(
+                      <div key={n} style={{background:"#080812",borderRadius:8,padding:9,border:`1px solid ${ex?C.accentL+"44":C.border}`}}>
+                        <div style={{fontSize:10,fontWeight:600,color:ex?C.accentL:C.muted,marginBottom:3}}>Day {n}</div>
+                        {ex
+                          ?<div style={{color:C.accentL,fontWeight:900,letterSpacing:2,fontFamily:"monospace",fontSize:13}}>{ex}</div>
+                          :<button style={{...s.bsm,background:C.accent,color:"#fff",width:"100%"}} onClick={()=>genCode(cuid,`day_${n}`)}>GENERATE</button>
+                        }
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── ADD USER TAB ── */}
+        {tab==="adduser"&&(
+          <div>
+            <div style={{fontWeight:700,marginBottom:12,color:C.accentL}}>➕ NAYA USER ADD KARO</div>
+            <div style={s.acard}>
+              <label style={s.lbl}>NAAM</label>
+              <input style={s.inp} placeholder="User ka poora naam" value={auf.name}
+                onChange={e=>setAuf(p=>({...p,name:e.target.value}))}/>
+              <label style={s.lbl}>USER ID (LOGIN KE LIYE)</label>
+              <input style={s.inp} placeholder="Unique ID (e.g. raju123)" value={auf.id}
+                onChange={e=>setAuf(p=>({...p,id:e.target.value}))}/>
+              <label style={s.lbl}>PASSWORD SET KARO</label>
+              <input style={s.inp} placeholder="Password" value={auf.pass}
+                onChange={e=>setAuf(p=>({...p,pass:e.target.value}))}/>
+              <button style={s.btn} onClick={addUser}>✅ USER ADD KARO</button>
+            </div>
+            {allUsers.length>0&&(
+              <div style={s.card}>
+                <div style={{fontWeight:700,marginBottom:8,color:C.muted,fontSize:12}}>EXISTING USERS ({allUsers.length})</div>
+                {allUsers.map(([uid,u])=>(
+                  <div key={uid} style={{display:"flex",justifyContent:"space-between",borderBottom:`1px solid ${C.border}`,paddingBottom:6,marginBottom:6}}>
+                    <div>
+                      <span style={{fontWeight:600,fontSize:12}}>{u.name}</span>
+                      <span style={{...s.mu,marginLeft:8}}>@{uid}</span>
+                    </div>
+                    <span style={{color:C.muted,fontSize:11}}>{u.pass}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── CODES TAB ── */}
+        {tab==="codes"&&(
+          <div>
+            <div style={{fontWeight:700,marginBottom:12,color:C.accentL}}>📋 SAARE ACTIVE CODES ({Object.keys(db.codes).length})</div>
+            {Object.keys(db.codes).length===0&&<div style={{...s.card,textAlign:"center",color:C.muted}}>Koi code nahi hai abhi. Unlock tab se generate karo.</div>}
+            {allUsers.map(([uid,u])=>{
+              const userCodes=Object.entries(db.codes).filter(([k])=>k.startsWith(uid+"_"));
+              if(userCodes.length===0) return null;
+              return(
+                <div key={uid} style={s.acard}>
+                  <div style={{fontWeight:700,marginBottom:8,color:C.accentL}}>{u.name} <span style={s.mu}>@{uid}</span></div>
+                  {userCodes.map(([k,code])=>{
+                    const tgt=k.replace(uid+"_","");
+                    return(
+                      <div key={k} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:`1px solid ${C.border}44`}}>
+                        <span style={{fontSize:12,color:C.muted}}>{tgt==="method"?"📖 Method Page":`📅 Day ${tgt.replace("day_","")}`}</span>
+                        <span style={{color:C.accentL,fontWeight:900,letterSpacing:3,fontFamily:"monospace",fontSize:14}}>{code}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<AdminPanel/>);
+</script>
+</body>
+</html>
